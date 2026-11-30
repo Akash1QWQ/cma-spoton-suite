@@ -201,6 +201,34 @@ function runTask(region, opts = {}) {
 // 找 WPS 表格程序 et.exe（直接调用它，新文件会作为标签页并入已打开的 WPS，
 // 而用 ShellExecute/cmd start 会另起一个新 WPS 实例，把旧文档显示成只读）
 function findWpsET() {
+  // 1) 已经在运行的 et.exe 最准（WPS 可能装在任意盘符，如 D:\WPS\...）
+  try {
+    const { execFileSync } = require('child_process');
+    const out = execFileSync('powershell',
+      ['-NoProfile', '-Command', "Get-Process et -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path"],
+      { encoding: 'utf8', timeout: 8000, windowsHide: true });
+    const p0 = String(out || '').trim();
+    if (p0 && fs.existsSync(p0)) return p0;
+  } catch (_) {}
+
+  // 2) 注册表里的安装根目录（WPS 安装时写入 HKCU）
+  for (const key of ['HKCU\\Software\\Kingsoft\\Office\\6.0\\common', 'HKLM\\SOFTWARE\\WOW6432Node\\Kingsoft\\Office\\6.0\\common']) {
+    try {
+      const { execFileSync } = require('child_process');
+      const out = execFileSync('reg', ['query', key, '/v', 'InstallRoot'],
+        { encoding: 'utf8', timeout: 8000, windowsHide: true });
+      const m = out.match(/InstallRoot\s+REG_SZ\s+(.+)/);
+      if (m) {
+        const root = m[1].trim();
+        for (const sub of ['office6\\et.exe', 'et.exe']) {
+          const exe = path.join(root, sub);
+          if (fs.existsSync(exe)) return exe;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 3) 常见安装目录
   const bases = [
     process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Kingsoft', 'WPS Office'),
     process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Kingsoft', 'WPS Office'),
@@ -216,6 +244,15 @@ function findWpsET() {
     }
   }
   return best;
+}
+
+// WPS 已经开着时不会自己抢焦点，打开文件后把它的窗口激活到最前
+function bringWpsFront() {
+  try {
+    const { execFileSync } = require('child_process');
+    const ps = "Get-Process et -ErrorAction SilentlyContinue | ForEach-Object { $null = (New-Object -ComObject WScript.Shell).AppActivate($_.Id) }";
+    execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore', windowsHide: true, timeout: 15000 });
+  } catch (_) {}
 }
 
 // ---------------- 保活：隔几分钟轻敲一次 CMA，让服务端会话别过期 ----------------
@@ -373,10 +410,17 @@ const server = http.createServer(async (req, res) => {
     const target = String(body.path || '');
     const full = path.isAbsolute(target) ? target : path.join(OUT, target);
     if (!fs.existsSync(full)) return json(res, 404, { ok: false, error: '文件不存在' });
-    // 用 ShellExecute（cmd start）打开：这和你在资源管理器里双击是同一个入口，
-    // WPS 正常会把它作为标签页并入已打开的窗口。
+    // 优先直接调用 WPS 的 et.exe：WPS 装在任意盘符都能找到，且能把文件并入已开的窗口
+    const isSheet = /\.(xlsx|xls|csv)$/i.test(full);
+    const et = isSheet ? findWpsET() : null;
+    if (et) {
+      spawn(et, [full], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+      setTimeout(() => bringWpsFront(), 1200);
+      return json(res, 200, { ok: true, via: 'wps' });
+    }
+    // 兜底：系统关联打开
     spawn('cmd', ['/c', 'start', '', full], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-
+    setTimeout(() => bringWpsFront(), 1500);
     return json(res, 200, { ok: true, via: 'shell' });
   }
 
