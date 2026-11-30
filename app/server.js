@@ -200,6 +200,9 @@ function runTask(region, opts = {}) {
 
 // 找 WPS 表格程序 et.exe（直接调用它，新文件会作为标签页并入已打开的 WPS，
 // 而用 ShellExecute/cmd start 会另起一个新 WPS 实例，把旧文档显示成只读）
+// 记录最近打开过的文件，避免重复打开变成只读副本
+const recentlyOpened = new Map();
+
 function findWpsET() {
   // 1) 已经在运行的 et.exe 最准（WPS 可能装在任意盘符，如 D:\WPS\...）
   try {
@@ -410,17 +413,35 @@ const server = http.createServer(async (req, res) => {
     const target = String(body.path || '');
     const full = path.isAbsolute(target) ? target : path.join(OUT, target);
     if (!fs.existsSync(full)) return json(res, 404, { ok: false, error: '文件不存在' });
-    // 优先直接调用 WPS 的 et.exe：WPS 装在任意盘符都能找到，且能把文件并入已开的窗口
-    const isSheet = /\.(xlsx|xls|csv)$/i.test(full);
-    const et = isSheet ? findWpsET() : null;
-    if (et) {
-      spawn(et, [full], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
-      setTimeout(() => bringWpsFront(), 1200);
-      return json(res, 200, { ok: true, via: 'wps' });
+    // 重复打开同一文件会让 WPS 再开一份只读副本，导致「无法保存」。
+    // 所以：已开着（有 ~$ 锁文件）或刚打开过（锁文件还没生成）都只切到前台。
+    const lockFile = path.join(path.dirname(full), '~$' + path.basename(full));
+    const openedAt = recentlyOpened.get(full) || 0;
+    if (fs.existsSync(lockFile) || (openedAt && Date.now() - openedAt < 20000)) {
+      bringWpsFront();
+      return json(res, 200, { ok: true, via: 'focus' });
     }
-    // 兜底：系统关联打开
+    recentlyOpened.set(full, Date.now());
+
+    // 优先走系统关联（等价于在资源管理器里双击），会并入已开着的 WPS 窗口，保持可写
     spawn('cmd', ['/c', 'start', '', full], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    setTimeout(() => bringWpsFront(), 1500);
+
+    // 6 秒内没生成锁文件，说明系统关联打不开，再退回直接调用 et.exe
+    let tries = 0;
+    const waitLock = setInterval(() => {
+      tries += 1;
+      if (fs.existsSync(lockFile) || tries >= 6) {
+        clearInterval(waitLock);
+        if (!fs.existsSync(lockFile)) {
+          try {
+            const et = /\.(xlsx|xls|csv)$/i.test(full) ? findWpsET() : null;
+            if (et) spawn(et, [full], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+          } catch (_) {}
+        }
+        setTimeout(() => bringWpsFront(), 1600);
+      }
+    }, 1000);
+
     return json(res, 200, { ok: true, via: 'shell' });
   }
 
