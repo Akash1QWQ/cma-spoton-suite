@@ -423,22 +423,29 @@ const server = http.createServer(async (req, res) => {
     }
     recentlyOpened.set(full, Date.now());
 
-    // 优先走系统关联（等价于在资源管理器里双击），会并入已开着的 WPS 窗口，保持可写
-    spawn('cmd', ['/c', 'start', '', full], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    // 用 explorer.exe 转交打开：Explorer 始终运行在普通用户态，
+    // 这样 WPS 会并入已打开的窗口并保持可写；直接 spawn 会因服务是管理员权限而另起实例，
+    // 导致新实例里的文档变成只读、其它文档也跟着只读。
+    spawn('explorer.exe', [full], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
 
-    // 6 秒内没生成锁文件，说明系统关联打不开，再退回直接调用 et.exe
+    // 8 秒内没生成锁文件，再依次退到系统关联、最后才直接调用 et.exe
     let tries = 0;
     const waitLock = setInterval(() => {
       tries += 1;
-      if (fs.existsSync(lockFile) || tries >= 6) {
+      if (fs.existsSync(lockFile) || tries >= 8) {
         clearInterval(waitLock);
         if (!fs.existsSync(lockFile)) {
           try {
-            const et = /\.(xlsx|xls|csv)$/i.test(full) ? findWpsET() : null;
-            if (et) spawn(et, [full], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+            spawn('cmd', ['/c', 'start', '', full], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+            setTimeout(() => {
+              if (!fs.existsSync(lockFile)) {
+                const et = /\.(xlsx|xls|csv)$/i.test(full) ? findWpsET() : null;
+                if (et) spawn(et, [full], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+              }
+            }, 3000);
           } catch (_) {}
         }
-        setTimeout(() => bringWpsFront(), 1600);
+        setTimeout(() => bringWpsFront(), 2000);
       }
     }, 1000);
 
