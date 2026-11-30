@@ -20,7 +20,7 @@ const PORT = Number(process.env.PORT || 8899);
 const BUILD = '2026-10-22 17:00';   // 服务端构建时间，界面底部会显示，便于判断是不是旧进程
 
 // ---------------- 设置 ----------------
-const DEFAULT_SETTINGS = { pol: 'CNXMN', minEtdDays: 3, weight: 25000, keepAlive: true, keepAliveMinutes: 5 };
+const DEFAULT_SETTINGS = { pol: 'CNXMN', minEtdDays: 3, weight: 25000, keepAlive: true, keepAliveMinutes: 5, proxy: 'direct://' };
 
 function readSettings() {
   try {
@@ -44,6 +44,9 @@ function writeSettings(patch) {
   next.minEtdDays = Math.round(d);
   next.weight = Math.round(w);
   next.keepAlive = !!next.keepAlive;
+  // 代理：留空或填 direct:// 表示强制本地直连；也可填 http://127.0.0.1:7890
+  const px = String(next.proxy == null ? '' : next.proxy).trim();
+  next.proxy = px || 'direct://';
   const km = Number(next.keepAliveMinutes);
   next.keepAliveMinutes = Number.isFinite(km) && km >= 2 && km <= 30 ? Math.round(km) : 5;
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(next, null, 2), 'utf8');

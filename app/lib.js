@@ -17,6 +17,20 @@ const STATE_FILE = path.join(__dirname, '.auth-state.json');
 
 const QUOTE_URL = 'https://www.cma-cgm.com/ebusiness/pricing/instant-Quoting';
 
+// 代理设置：默认 direct:// 强制本地直连，避免跟随系统/VPN 代理被风控拦截
+function readProxy() {
+  try {
+    const file = path.join(__dirname, 'settings.json');
+    const j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    const v = String(j.proxy == null ? '' : j.proxy).trim();
+    return v || 'direct://';
+  } catch (_) {
+    return 'direct://';
+  }
+}
+
+
+
 // 上一次运行被打断时，自动化浏览器可能还挂着，占着配置目录 → 新的一次就起不来。
 // 这里只清理“用我们配置目录”的 chrome 进程，不影响你自己开的浏览器。
 function killStaleBrowser() {
@@ -54,7 +68,11 @@ async function launch(opts = {}) {
           channel,
           headless,
           viewport: null,
-          args: ['--disable-blink-features=AutomationControlled', '--start-maximized'],
+          args: [
+          '--disable-blink-features=AutomationControlled',
+          '--start-maximized',
+          '--proxy-server=' + readProxy(),
+        ],
           locale: 'zh-CN',
           acceptDownloads: true,
         });

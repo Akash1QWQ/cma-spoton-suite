@@ -304,6 +304,7 @@
       <div class="hint">改完点保存，下次运行就生效</div>
       <div class="setrow"><label>起运港（5 位代码）</label><input type="text" id="setPol" value="CNXMN"></div>
       <div class="setrow"><label>最早开船日</label><span><input type="number" id="setDays" value="3" min="0" max="30" style="width:60px"> 天后</span></div>
+      <div class="setrow"><label>代理</label><span><input type="text" id="setProxy" value="direct://" placeholder="direct:// 或 http://127.0.0.1:7890" style="width:190px"></span></div>
       <div class="setrow"><label>单柜最大净重</label><span><input type="number" id="setWeight" value="25000" min="1000" max="40000" step="500" style="width:88px"> KGM</span></div>
       <div class="setrow"><label>保持登录（保活）</label>
         <span><input type="checkbox" id="setKeep" checked style="width:auto;vertical-align:-2px"> 每
@@ -506,12 +507,13 @@ async function api(path, opts) {
 }
 
 function renderSettings(s) {
-  if (document.activeElement && ['setPol', 'setDays', 'setWeight', 'setKeep', 'setKeepMin'].includes(document.activeElement.id)) return;
+  if (document.activeElement && ['setPol', 'setDays', 'setWeight', 'setKeep', 'setKeepMin', 'setProxy'].includes(document.activeElement.id)) return;
   $('setPol').value = s.pol;
   $('setDays').value = s.minEtdDays;
   $('setWeight').value = s.weight;
   $('setKeep').checked = s.keepAlive !== false;
   $('setKeepMin').value = s.keepAliveMinutes || 5;
+  $('setProxy').value = s.proxy || 'direct://';
 }
 
 function appendLogs(lines) {
@@ -733,6 +735,7 @@ $('saveSet').addEventListener('click', async () => {
         weight: Number($('setWeight').value),
         keepAlive: $('setKeep').checked,
         keepAliveMinutes: Number($('setKeepMin').value),
+        proxy: $('setProxy').value.trim(),
       }) });
     msg.className = 'setmsg ok';
     msg.textContent = '已保存，下次运行生效';

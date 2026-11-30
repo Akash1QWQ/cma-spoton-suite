@@ -3,5 +3,6 @@
   "minEtdDays": 3,
   "weight": 25000,
   "keepAlive": true,
-  "keepAliveMinutes": 5
+  "keepAliveMinutes": 5,
+  "proxy": "direct://"
 }
