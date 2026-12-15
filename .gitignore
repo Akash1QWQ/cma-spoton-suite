@@ -34,6 +34,3 @@ desktop.ini
 .DS_Store
 .vscode/
 .idea/
-
-# 免柜期 PDF（第三方文档，不随仓库分发）
-dd/pdfs/
